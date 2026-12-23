@@ -8,10 +8,10 @@
 
 ```bash
 # 默认模式（建议办公场所使用：插电合盖不睡 + 合盖自动锁屏）
-curl -fsSL https://raw.githubusercontent.com/rikumi/mac-clamshell/main/mac-clamshell.sh -o /tmp/mac-clamshell.sh && sudo bash /tmp/mac-clamshell.sh install && rm -f /tmp/mac-clamshell.sh
+curl -fsSL https://raw.githubusercontent.com/rikumi/mac-clamshell/main/mac-clamshell.sh | sudo bash -s -- install
 
 # 不锁屏模式（建议在家使用：插电合盖不睡，合盖不锁屏）
-curl -fsSL https://raw.githubusercontent.com/rikumi/mac-clamshell/main/mac-clamshell.sh -o /tmp/mac-clamshell.sh && sudo bash /tmp/mac-clamshell.sh install --no-lock && rm -f /tmp/mac-clamshell.sh
+curl -fsSL https://raw.githubusercontent.com/rikumi/mac-clamshell/main/mac-clamshell.sh | sudo bash -s -- install --no-lock
 ```
 
 安装完成后会自动注册全局命令 `mac-clamshell`，之后可直接用 `sudo mac-clamshell on` / `sudo mac-clamshell on --no-lock` 快速切换模式。

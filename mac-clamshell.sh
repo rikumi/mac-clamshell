@@ -14,6 +14,7 @@ readonly CLI_PATH="${BIN_DIR}/mac-clamshell"
 readonly DAEMON_BIN="${LIBEXEC_DIR}/mac-clamshell-d"
 readonly POWER_PLIST="/Library/LaunchDaemons/${POWER_LABEL}.plist"
 readonly POWER_LOG="/var/log/mac-clamshell-power.log"
+readonly SCRIPT_RAW_URL="https://raw.githubusercontent.com/rikumi/mac-clamshell/main/mac-clamshell.sh"
 
 usage() {
     cat <<'EOF'
@@ -624,17 +625,27 @@ cmd_install() {
     launchctl bootout "gui/${TARGET_UID}/${LOCK_LABEL}" 2>/dev/null || true
     cleanup_legacy_lid_lockd
 
-    local self_path
-    self_path="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+    local self_path=""
+    if [[ -f "$0" ]] && grep -q 'POWER_LABEL="com.user.mac-clamshell.power"' "$0" 2>/dev/null; then
+        self_path="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+    fi
 
-    if [[ "${subcmd}" == "install" || ! -x "${DAEMON_BIN}" || "${self_path}" -nt "${DAEMON_BIN}" ]]; then
+    if [[ "${subcmd}" == "install" || ! -x "${DAEMON_BIN}" || -z "${self_path}" || "${self_path}" -nt "${DAEMON_BIN}" ]]; then
         compile_binary "${DAEMON_BIN}"
     fi
 
-    # Install CLI script itself into /usr/local/bin/mac-clamshell if not already running from there
+    # Install CLI script itself into /usr/local/bin/mac-clamshell
     mkdir -p "${BIN_DIR}"
-    if [[ "${self_path}" != "${CLI_PATH}" ]]; then
-        install -m 755 -o root -g wheel "${self_path}" "${CLI_PATH}"
+    if [[ -n "${self_path}" ]]; then
+        if [[ "${self_path}" != "${CLI_PATH}" ]]; then
+            install -m 755 -o root -g wheel "${self_path}" "${CLI_PATH}"
+        fi
+    else
+        local tmp_cli
+        tmp_cli="$(mktemp /tmp/mac-clamshell-cli.XXXXXX)"
+        curl -fsSL "${SCRIPT_RAW_URL}" -o "${tmp_cli}"
+        install -m 755 -o root -g wheel "${tmp_cli}" "${CLI_PATH}"
+        rm -f "${tmp_cli}"
     fi
 
     write_power_plist "${battery_min}"
