@@ -6,11 +6,15 @@
 
 ## 一键安装（无需克隆仓库）
 
-```bash
-# 默认模式（建议办公场所使用：插电合盖不睡 + 合盖自动锁屏）
-curl -fsSL https://raw.githubusercontent.com/rikumi/mac-clamshell/main/mac-clamshell.sh | sudo bash -s -- install
+**默认模式**（建议办公场所使用：插电合盖不睡 + 合盖自动锁屏）：
 
-# 不锁屏模式（建议在家使用：插电合盖不睡，合盖不锁屏）
+```bash
+curl -fsSL https://raw.githubusercontent.com/rikumi/mac-clamshell/main/mac-clamshell.sh | sudo bash -s -- install
+```
+
+**不锁屏模式**（建议在家使用：插电合盖不睡，合盖不锁屏）：
+
+```bash
 curl -fsSL https://raw.githubusercontent.com/rikumi/mac-clamshell/main/mac-clamshell.sh | sudo bash -s -- install --no-lock
 ```
 
