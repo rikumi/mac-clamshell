@@ -4,6 +4,18 @@
 
 脚本内置原生 Swift 源码，无第三方依赖；全部基于 macOS IOKit 事件驱动（零轮询、几乎不占资源）。
 
+## 一键安装（无需克隆仓库）
+
+```bash
+# 默认模式（建议办公场所使用：插电合盖不睡 + 合盖自动锁屏）
+curl -fsSL https://raw.githubusercontent.com/rikumi/mac-clamshell/main/mac-clamshell.sh -o /tmp/mac-clamshell.sh && sudo bash /tmp/mac-clamshell.sh install && rm -f /tmp/mac-clamshell.sh
+
+# 不锁屏模式（建议在家使用：插电合盖不睡，合盖不锁屏）
+curl -fsSL https://raw.githubusercontent.com/rikumi/mac-clamshell/main/mac-clamshell.sh -o /tmp/mac-clamshell.sh && sudo bash /tmp/mac-clamshell.sh install --no-lock && rm -f /tmp/mac-clamshell.sh
+```
+
+安装完成后会自动注册全局命令 `mac-clamshell`，之后可直接用 `sudo mac-clamshell on` / `sudo mac-clamshell on --no-lock` 快速切换模式。
+
 ## 功能特点
 
 - **插电合盖不睡眠，拔电自动恢复睡眠**：通过 `LaunchDaemon` 监听电源变化，插电自动启用 `pmset -a disablesleep 1`，拔电后经过 2 秒防抖自动恢复 `disablesleep 0`（防止装包耗电发热）。
