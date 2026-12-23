@@ -21,7 +21,7 @@ mac-clamshell — Mac 合盖不睡眠（电源感知）+ 合盖自动锁屏一�
 
 用法:
   sudo mac-clamshell install [选项]     编译安装并启动后台服务（开机自启）
-  sudo mac-clamshell on [选项]          启用/更新配置并启动服务（等同 install）
+  sudo mac-clamshell on [选项]          启用或快速切换模式（无需重复编译）
   sudo mac-clamshell off                停止服务并恢复正常睡眠（disablesleep 0）
   mac-clamshell status                  查看当前服务、电源、睡眠开关与显示器状态（无需 sudo）
   sudo mac-clamshell uninstall          彻底卸载并恢复系统默认睡眠设置
@@ -29,13 +29,17 @@ mac-clamshell — Mac 合盖不睡眠（电源感知）+ 合盖自动锁屏一�
 选项（用于 install / on）:
   --battery-min <1-99>   允许电池模式下也保持合盖不睡，直到电量低于该百分比才自动恢复睡眠
                          （默认不传：仅插电时合盖不睡，拔电 2 秒后自动恢复正常睡眠）
-  --always-lock          无论是否连接外接显示器，合盖一律锁屏
-                         （默认不传：仅无外接显示器时合盖锁屏，外接显示器合盖保持解锁）
+  --no-lock              不锁屏模式：合盖保持不睡眠但不锁屏（建议在家等私密环境使用）
+                         （默认不传：无外接显示器合盖时自动锁屏，建议在办公场所使用）
+  --always-lock          无论是否连接外接显示器，合盖一律锁屏（与 --no-lock 互斥）
   -h, --help             显示此帮助信息
 
 示例:
-  sudo ./mac-clamshell.sh install
-  sudo ./mac-clamshell.sh install --battery-min 30
+  sudo ./mac-clamshell.sh install                  # 办公默认模式：合盖自动锁屏
+  sudo ./mac-clamshell.sh install --no-lock        # 居家模式：合盖不锁屏
+  sudo mac-clamshell on --no-lock                  # 快速切换到不锁屏模式
+  sudo mac-clamshell on                            # 快速切回默认合盖锁屏模式
+  sudo mac-clamshell on --battery-min 30           # 电池 >= 30% 时也保持合盖不睡
   mac-clamshell status
   sudo mac-clamshell off
 EOF
@@ -576,11 +580,15 @@ cleanup_legacy_lid_lockd() {
 }
 
 cmd_install() {
+    local subcmd="${1:-install}"
+    shift || true
+
     require_root
     resolve_target_user
 
     local battery_min=""
     local always_lock="0"
+    local no_lock="0"
 
     while [[ $# -gt 0 ]]; do
         case "$1" in
@@ -589,6 +597,9 @@ cmd_install() {
                 [[ $# -gt 0 ]] || die "--battery-min 缺少参数（1-99）"
                 [[ "$1" =~ ^[0-9]+$ ]] && (( "$1" >= 1 && "$1" <= 99 )) || die "--battery-min 必须是 1-99 的整数"
                 battery_min="$1"
+                ;;
+            --no-lock)
+                no_lock="1"
                 ;;
             --always-lock)
                 always_lock="1"
@@ -604,36 +615,47 @@ cmd_install() {
         shift
     done
 
+    if [[ "${no_lock}" == "1" && "${always_lock}" == "1" ]]; then
+        die "--no-lock 与 --always-lock 不能同时使用。"
+    fi
+
     # Stop existing services first
     launchctl bootout "system/${POWER_LABEL}" 2>/dev/null || true
     launchctl bootout "gui/${TARGET_UID}/${LOCK_LABEL}" 2>/dev/null || true
     cleanup_legacy_lid_lockd
 
-    compile_binary "${DAEMON_BIN}"
-
-    # Install CLI script itself into /usr/local/bin/mac-clamshell if not already running from there
     local self_path
     self_path="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+
+    if [[ "${subcmd}" == "install" || ! -x "${DAEMON_BIN}" || "${self_path}" -nt "${DAEMON_BIN}" ]]; then
+        compile_binary "${DAEMON_BIN}"
+    fi
+
+    # Install CLI script itself into /usr/local/bin/mac-clamshell if not already running from there
     mkdir -p "${BIN_DIR}"
     if [[ "${self_path}" != "${CLI_PATH}" ]]; then
         install -m 755 -o root -g wheel "${self_path}" "${CLI_PATH}"
     fi
 
     write_power_plist "${battery_min}"
-    write_lock_plist "${always_lock}"
-
     plutil -lint "${POWER_PLIST}" >/dev/null
-    plutil -lint "${LOCK_PLIST}" >/dev/null
 
     echo "正在启动电源感知守护进程 (${POWER_LABEL})..."
     launchctl bootstrap system "${POWER_PLIST}"
 
-    echo "正在启动合盖锁屏代理 (${LOCK_LABEL})..."
-    launchctl bootstrap "gui/${TARGET_UID}" "${LOCK_PLIST}"
+    if [[ "${no_lock}" == "1" ]]; then
+        rm -f "${LOCK_PLIST}"
+        echo "已启用不锁屏模式（--no-lock）：合盖将保持不睡眠且不锁屏。"
+    else
+        write_lock_plist "${always_lock}"
+        plutil -lint "${LOCK_PLIST}" >/dev/null
+        echo "正在启动合盖锁屏代理 (${LOCK_LABEL})..."
+        launchctl bootstrap "gui/${TARGET_UID}" "${LOCK_PLIST}"
+    fi
 
     sleep 1
     echo ""
-    echo "安装并启动完成！"
+    echo "配置并启动完成！"
     cmd_status
 }
 
@@ -668,7 +690,7 @@ cmd_uninstall() {
 }
 
 cmd_status() {
-    local uid user home lock_log
+    local uid user home lock_log lock_plist power_running=0
     if [[ "$(id -u)" -eq 0 ]]; then
         resolve_target_user
         uid="${TARGET_UID}"
@@ -681,15 +703,23 @@ cmd_status() {
         home="${HOME}"
         lock_log="${HOME}/Library/Logs/mac-clamshell-lock.log"
     fi
+    lock_plist="${home}/Library/LaunchAgents/${LOCK_LABEL}.plist"
 
     echo "=== 服务状态 ==="
     if launchctl print "system/${POWER_LABEL}" >/dev/null 2>&1; then
+        power_running=1
         echo "电源守护 (${POWER_LABEL}): 运行中"
     else
         echo "电源守护 (${POWER_LABEL}): 未运行"
     fi
     if launchctl print "gui/${uid}/${LOCK_LABEL}" >/dev/null 2>&1; then
-        echo "锁屏代理 (${LOCK_LABEL}): 运行中 (user=${user}, uid=${uid})"
+        if [[ -f "${lock_plist}" ]] && grep -q -- "--always-lock" "${lock_plist}" 2>/dev/null; then
+            echo "锁屏代理 (${LOCK_LABEL}): 运行中 [一律锁屏] (user=${user}, uid=${uid})"
+        else
+            echo "锁屏代理 (${LOCK_LABEL}): 运行中 [默认：无外接屏时合盖锁屏] (user=${user}, uid=${uid})"
+        fi
+    elif [[ "${power_running}" -eq 1 && ! -f "${lock_plist}" ]]; then
+        echo "锁屏代理 (${LOCK_LABEL}): 已关闭（当前为 --no-lock 不锁屏模式）"
     else
         echo "锁屏代理 (${LOCK_LABEL}): 未运行"
     fi
@@ -740,7 +770,7 @@ main() {
     case "${subcmd}" in
         install|on)
             shift
-            cmd_install "$@"
+            cmd_install "${subcmd}" "$@"
             ;;
         off)
             cmd_off
